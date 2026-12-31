@@ -1,11 +1,25 @@
 // Dev version stamp — updated on every code change (format: YYYY-MM-DD HH:MM)
-const APP_VERSION = '2026-10-19 20:54 UTC';
+const APP_VERSION = '2026-12-31 15:13 UTC';
 
 // GitHub repository for in-app APK update checks (owner/repo)
 const GITHUB_REPO = 'daniel-schwartz-k/sunday';
 
 function isNativeApp() {
     return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+}
+
+function timeAgo(date) {
+    const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
+    if (minutes < 1) return 'few seconds ago';
+    const ago = (count, unit) => `${count} ${unit}${count === 1 ? '' : 's'} ago`;
+    if (minutes < 5) return ago(1, 'minute');
+    if (minutes < 60) return ago(minutes - minutes % 5, 'minute');
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return ago(hours, 'hour');
+    const days = Math.floor(hours / 24);
+    if (days < 30) return ago(days, 'day');
+    if (days < 365) return ago(Math.min(Math.floor(days / 30), 11), 'month');
+    return 'more than a year ago';
 }
 
 let apiKey = localStorage.getItem('airtable-token');
@@ -65,8 +79,22 @@ class TaskManager {
             this.loadFromDb();
             this.setupEventListeners();
             this.setupVersionBadge();
+            this.renderLastSynced();
+            setInterval(() => this.renderLastSynced(), 5 * 60000);
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) this.renderLastSynced();
+            });
             this.initWidgetBridge();
             this.focusFirstTask();
+        }
+
+        renderLastSynced() {
+            const el = document.getElementById('last-synced');
+            const date = new Date(localStorage.getItem('lastSyncedAt') || '');
+            el.hidden = localStorage.getItem('persistMode') !== 'AirTable' || isNaN(date);
+            if (el.hidden) return;
+            el.textContent = 'Last updated: ' + timeAgo(date);
+            el.title = date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
         }
 
         focusFirstTask() {
@@ -600,6 +628,7 @@ class TaskManager {
                 localStorage.removeItem('airtable-token');
                 localStorage.removeItem('airtable-baseId');
                 localStorage.removeItem('airtable-tableName');
+                localStorage.removeItem('lastSyncedAt');
                 location.reload();
             });
         }
@@ -1711,6 +1740,8 @@ class TaskManager {
                 merged.updatedAt = new Date().toISOString();
                 await this.saveToAirtable(merged);
                 localStorage.setItem('todo-app-data', JSON.stringify(merged));
+                localStorage.setItem('lastSyncedAt', merged.updatedAt);
+                this.renderLastSynced();
 
                 // Hydrate in-memory state from merged
                 this.globalTags = merged.tags || {};
